@@ -51,13 +51,11 @@ type QQGroupMembersPage struct {
 }
 
 type QQGroupRemoveRequest struct {
-	MemberOpenIDs        []string `json:"member_openids"`
-	AddToMemberBlacklist bool     `json:"add_to_member_blacklist,omitempty"`
+	MemberOpenIDs []string `json:"member_openids"`
 }
 
 type QQGroupRemoveResult struct {
-	RemoveMembersResult    string   `json:"remove_members_result"`
-	BlacklistFailedOpenIDs []string `json:"add_to_member_blacklist_fail_openids"`
+	RemoveMembersResult string `json:"remove_members_result"`
 }
 
 type QQMutedMember struct {

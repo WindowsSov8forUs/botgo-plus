@@ -117,14 +117,11 @@ func TestQQGroupAPI(t *testing.T) {
 				w.WriteHeader(400)
 			}
 		case "POST /v2/groups/group/batch_remove_members":
-			var body dto.QQGroupRemoveRequest
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Error(err)
+			var body map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || string(body["member_openids"]) != `["one"]` {
+				t.Errorf("remove=%s error=%v", body, err)
 			}
-			if len(body.MemberOpenIDs) != 1 || body.MemberOpenIDs[0] != "one" {
-				t.Errorf("remove=%+v", body)
-			}
-			_, _ = io.WriteString(w, `{"remove_members_result":"success","add_to_member_blacklist_fail_openids":["one"]}`)
+			_, _ = io.WriteString(w, `{"remove_members_result":"success"}`)
 		case "POST /v2/groups/group/restrict_chat_setting":
 			var body dto.QQGroupMuteRequest
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -162,7 +159,7 @@ func TestQQGroupAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if removed.RemoveMembersResult != "success" || len(removed.BlacklistFailedOpenIDs) != 1 || removed.BlacklistFailedOpenIDs[0] != "one" {
+	if removed.RemoveMembersResult != "success" {
 		t.Fatalf("remove result=%+v", removed)
 	}
 	if _, err := client.SetQQGroupMemberMute(context.Background(), "group", &dto.QQGroupMuteRequest{Members: []dto.QQGroupMuteOperation{{Op: "del", MemberOpenID: "one"}}}); err != nil {
