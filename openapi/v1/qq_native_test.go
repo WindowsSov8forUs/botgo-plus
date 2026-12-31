@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -122,6 +123,28 @@ func TestQQGroupAPI(t *testing.T) {
 				t.Errorf("remove=%s error=%v", body, err)
 			}
 			_, _ = io.WriteString(w, `{"remove_members_result":"success"}`)
+		case "POST /v2/groups/group/member_blacklist":
+			var body map[string]json.RawMessage
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 2 || string(body["member_openids"]) != `["one"]` {
+				t.Errorf("blacklist=%s error=%v", body, err)
+			}
+			switch string(body["op"]) {
+			case `"add"`:
+				_, _ = io.WriteString(w, `{"fail_openids":["one"]}`)
+			case `"del"`:
+				_, _ = io.WriteString(w, `{"fail_openids":[]}`)
+			default:
+				t.Errorf("blacklist operation=%s", body["op"])
+			}
+		case "POST /v2/groups/group/approval_join_request/one":
+			var body map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if len(body) != 3 || body["op"] != "decline" || body["join_request_id"] != "join-id" || body["reject_reason"] != "reason" {
+				t.Errorf("join request=%v", body)
+			}
+			_, _ = io.WriteString(w, `{}`)
 		case "POST /v2/groups/group/restrict_chat_setting":
 			var body dto.QQGroupMuteRequest
 			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -141,28 +164,44 @@ func TestQQGroupAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, meta, err := client.GetQQGroupMembers(context.Background(), "group", "")
+	ctx := context.Background()
+	first, meta, err := client.GetQQGroupMembers(ctx, "group", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(first.Members) != 1 || first.Members[0].MemberRole != "admin" || first.NextCursor != "next+/==" || meta.TraceID != "group-trace" {
 		t.Fatalf("first page=%+v meta=%+v", first, meta)
 	}
-	second, _, err := client.GetQQGroupMembers(context.Background(), "group", first.NextCursor)
+	second, _, err := client.GetQQGroupMembers(ctx, "group", first.NextCursor)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(second.Members) != 1 || second.Members[0].MemberOpenID != "two" || second.NextCursor != "" {
 		t.Fatalf("second page=%+v", second)
 	}
-	removed, _, err := client.RemoveQQGroupMembers(context.Background(), "group", &dto.QQGroupRemoveRequest{MemberOpenIDs: []string{"one"}})
+	removed, _, err := client.RemoveQQGroupMembers(ctx, "group", &dto.QQGroupRemoveRequest{MemberOpenIDs: []string{"one"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if removed.RemoveMembersResult != "success" {
 		t.Fatalf("remove result=%+v", removed)
 	}
-	if _, err := client.SetQQGroupMemberMute(context.Background(), "group", &dto.QQGroupMuteRequest{Members: []dto.QQGroupMuteOperation{{Op: "del", MemberOpenID: "one"}}}); err != nil {
+	for _, tc := range []struct {
+		op     string
+		failed []string
+	}{
+		{"add", []string{"one"}}, {"del", nil},
+	} {
+		result, _, err := client.SetQQGroupMemberBlacklist(ctx, "group", &dto.QQGroupBlacklistRequest{Op: tc.op, MemberOpenIDs: []string{"one"}})
+		if err != nil || !slices.Equal(result.FailOpenIDs, tc.failed) {
+			t.Errorf("blacklist %s result=%+v error=%v", tc.op, result, err)
+		}
+	}
+	approval := &dto.QQGroupJoinApprovalRequest{Op: "decline", JoinRequestID: "join-id", RejectReason: "reason"}
+	if meta, err := client.ReviewQQGroupJoinRequest(ctx, "group", "one", approval); err != nil || meta.TraceID != "group-trace" || string(meta.Raw) != "{}" {
+		t.Fatalf("join request meta=%+v error=%v", meta, err)
+	}
+	if _, err := client.SetQQGroupMemberMute(ctx, "group", &dto.QQGroupMuteRequest{Members: []dto.QQGroupMuteOperation{{Op: "del", MemberOpenID: "one"}}}); err != nil {
 		t.Fatal(err)
 	}
 }
