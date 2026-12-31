@@ -106,16 +106,27 @@ func (o *openAPI) GetQQGroupMember(ctx context.Context, groupID, memberID string
 	}
 	return &result, meta, nil
 }
-func (o *openAPI) RemoveQQGroupMembers(ctx context.Context, groupID string, request *dto.QQGroupRemoveRequest) (*dto.QQGroupRemoveResult, *ResponseMeta, error) {
-	if request == nil || len(request.MemberOpenIDs) < 1 || len(request.MemberOpenIDs) > 20 {
-		return nil, nil, errors.New("remove requires 1 to 20 members")
+
+func validateQQGroupMemberIDs(ids []string) error {
+	if len(ids) < 1 || len(ids) > 20 {
+		return errors.New("expected 1 to 20 member IDs")
 	}
-	seen := make(map[string]bool)
-	for _, id := range request.MemberOpenIDs {
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
 		if id == "" || seen[id] {
-			return nil, nil, errors.New("empty or duplicate member ID")
+			return errors.New("empty or duplicate member ID")
 		}
 		seen[id] = true
+	}
+	return nil
+}
+
+func (o *openAPI) RemoveQQGroupMembers(ctx context.Context, groupID string, request *dto.QQGroupRemoveRequest) (*dto.QQGroupRemoveResult, *ResponseMeta, error) {
+	if request == nil {
+		return nil, nil, errors.New("nil QQ group removal request")
+	}
+	if err := validateQQGroupMemberIDs(request.MemberOpenIDs); err != nil {
+		return nil, nil, err
 	}
 	path, err := nativeGroupPath(groupID, "/batch_remove_members")
 	if err != nil {
@@ -128,6 +139,41 @@ func (o *openAPI) RemoveQQGroupMembers(ctx context.Context, groupID string, requ
 	}
 	return &result, meta, nil
 }
+
+func (o *openAPI) SetQQGroupMemberBlacklist(ctx context.Context, groupID string, request *dto.QQGroupBlacklistRequest) (*dto.QQGroupBlacklistResult, *ResponseMeta, error) {
+	if request == nil || (request.Op != "add" && request.Op != "del") {
+		return nil, nil, errors.New("blacklist operation must be add or del")
+	}
+	if err := validateQQGroupMemberIDs(request.MemberOpenIDs); err != nil {
+		return nil, nil, err
+	}
+	path, err := nativeGroupPath(groupID, "/member_blacklist")
+	if err != nil {
+		return nil, nil, err
+	}
+	var result dto.QQGroupBlacklistResult
+	meta, err := o.Do(ctx, http.MethodPost, path, request, &result)
+	if err != nil {
+		return nil, meta, err
+	}
+	return &result, meta, nil
+}
+
+func (o *openAPI) ReviewQQGroupJoinRequest(ctx context.Context, groupID, memberID string, request *dto.QQGroupJoinApprovalRequest) (*ResponseMeta, error) {
+	if request == nil || (request.Op != "approve" && request.Op != "decline") {
+		return nil, errors.New("join request operation must be approve or decline")
+	}
+	id, err := nativeID(memberID)
+	if err != nil {
+		return nil, err
+	}
+	path, err := nativeGroupPath(groupID, "/approval_join_request/"+id)
+	if err != nil {
+		return nil, err
+	}
+	return o.Do(ctx, http.MethodPost, path, request, nil)
+}
+
 func (o *openAPI) GetQQGroupMuteState(ctx context.Context, groupID string) (*dto.QQGroupMuteState, *ResponseMeta, error) {
 	path, err := nativeGroupPath(groupID, "/restrict_chat_setting")
 	if err != nil {
